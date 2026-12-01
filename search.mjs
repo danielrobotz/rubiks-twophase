@@ -120,7 +120,7 @@ export function initSearch() {
   initMeet();
 }
 
-/** Shortest solution found across views, two-phase, and a short ranked-premove pass. */
+/** Shortest solution found across views, a short ranked-premove pass, and two-phase. */
 export function search(cube, { nodes = 10_000_000 } = {}) {
   let best = null;
   let bestLen = 99;
@@ -152,33 +152,32 @@ export function search(cube, { nodes = 10_000_000 } = {}) {
     if (bestLen <= 14) break;
     meetView(v, 5, 20, null);
   }
+  // Depth-6 ranked premoves only when the cheap pass found no solution of length <= 20.
+  // That still catches cubes like i004 without spending the budget on 20-move leftovers.
+  if (bestLen >= 21) {
+    const ranked = [];
+    const nViews = Math.min(3, views.length);
+    for (let vi = 0; vi < nViews; vi++) {
+      const v = views[vi];
+      const opts = [];
+      for (let m = 0; m < 18; m++) {
+        const src = v.cube.clone();
+        src.apply([m]);
+        opts.push({ m, h: phase1Dist(src) });
+      }
+      opts.sort((a, b) => a.h - b.h || a.m - b.m);
+      for (const o of opts.slice(0, 2)) ranked.push({ v, m: o.m });
+    }
+    for (const cand of ranked) {
+      if (bestLen <= 16) break;
+      meetView(cand.v, 6, 20, cand.m);
+    }
+  }
   if (bestLen > 17) {
     for (const v of views) {
       if (bestLen <= 17) break;
-      const r = solve(v.cube, { maxLength: bestLen - 1, first: false, nodes, perD1: true, d1Min: 0, d1Max: 13 });
+      const r = solve(v.cube, { maxLength: bestLen - 1, first: false, nodes });
       if (r.moves) consider(v.mapBack(r.moves));
-    }
-  }
-  // Deeper meet + a few ranked premoves, only when two-phase still left a long solution.
-  if (bestLen >= 20) {
-    if (bestLen > 16) {
-      const ranked = [];
-      const nViews = Math.min(3, views.length);
-      for (let vi = 0; vi < nViews; vi++) {
-        const v = views[vi];
-        const opts = [];
-        for (let m = 0; m < 18; m++) {
-          const src = v.cube.clone();
-          src.apply([m]);
-          opts.push({ m, h: phase1Dist(src) });
-        }
-        opts.sort((a, b) => a.h - b.h || a.m - b.m);
-        for (const o of opts.slice(0, 4)) ranked.push({ v, m: o.m });
-      }
-      for (const cand of ranked) {
-        if (bestLen <= 16) break;
-        meetView(cand.v, 6, 20, cand.m);
-      }
     }
   }
   return best;
