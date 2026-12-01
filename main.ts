@@ -4,18 +4,24 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Cube, moveName } from './cube.mjs';
-import { initSearch, search } from './search.mjs';
+import { initSearch, search, improveMeet } from './search.mjs';
 
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-// Fixed work per cube: meet + 6-view two-phase (this many nodes each) + ranked premoves when still long.
+// Fixed work per cube: 6-view two-phase, then ranked meet-premoves on leftovers.
 const NODES = 10_000_000;
 
 initSearch();
+const jobs = [];
 for (const id of readdirSync(I).sort()) {
   const cube = Cube.fromFacelets(readFileSync(join(I, id, 'cube.txt'), 'utf8').trim());
   if (cube === null) throw new Error(`${id}/cube.txt names no cube`);
-  const moves = search(cube, { nodes: NODES }) ?? [];
-  mkdirSync(join(O, id), { recursive: true });
-  writeFileSync(join(O, id, 'solution.txt'), moves.map(moveName).join(' ') + '\n');
+  jobs.push({ id, cube, moves: search(cube, { nodes: NODES }) ?? [] });
+}
+for (const job of jobs) {
+  job.moves = improveMeet(job.cube, job.moves) ?? [];
+}
+for (const job of jobs) {
+  mkdirSync(join(O, job.id), { recursive: true });
+  writeFileSync(join(O, job.id, 'solution.txt'), job.moves.map(moveName).join(' ') + '\n');
 }

@@ -591,7 +591,7 @@ function legalJoin(a, b) {
 let P1G1 = null;
 let P2SOLVED = null;
 const P1_MAXD = 6;
-const P2_MAXD = 8;
+const P2_MAXD = 7;
 
 function buildP1G1() {
   const tbl = makeU32Table(1 << 21);
@@ -622,8 +622,8 @@ function buildP1G1() {
 }
 
 function buildP2Solved() {
-  const tbl = makeP2Table(1 << 23);
-  const q = new Int32Array(1 << 23);
+  const tbl = makeP2Table(1 << 21);
+  const q = new Int32Array(1 << 21);
   let head = 0, tail = 0;
   q[tail++] = tblInsertP2(tbl, packP2(0, 0, 0, 0), 0, -1, 0);
   while (head < tail) {

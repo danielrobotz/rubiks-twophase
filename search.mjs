@@ -117,10 +117,9 @@ export function viewsOf(cube) {
 
 export function initSearch() {
   initTables();
-  initMeet();
 }
 
-/** Shortest solution found across views, a short ranked-premove pass, and two-phase. */
+/** Six-view two-phase search. Meet tables are not built here, so this stays lean. */
 export function search(cube, { nodes = 10_000_000 } = {}) {
   let best = null;
   let bestLen = 99;
@@ -133,52 +132,51 @@ export function search(cube, { nodes = 10_000_000 } = {}) {
     bestLen = red.length;
   }
 
-  const views = viewsOf(cube);
-
-  function meetView(v, maxDepth, extend, premove) {
-    const cap = bestLen <= 15 ? 14 : bestLen === 99 ? 20 : bestLen - 1;
-    if (premove == null) {
-      const r = solveMeet(v.cube, { maxLength: cap, maxDepth, extend });
-      if (r.moves) consider(v.mapBack(r.moves));
-      return;
-    }
-    const src = v.cube.clone();
-    src.apply([premove]);
-    const r = solveMeet(src, { maxLength: Math.max(0, cap - 1), maxDepth, extend });
-    if (r.moves) consider(v.mapBack(reduceHTM([premove, ...r.moves])));
-  }
-
-  for (const v of views) {
+  for (const v of viewsOf(cube)) {
     if (bestLen <= 14) break;
-    meetView(v, 5, 20, null);
+    const r = solve(v.cube, { maxLength: bestLen === 99 ? 22 : bestLen - 1, first: false, nodes });
+    if (r.moves) consider(v.mapBack(r.moves));
   }
-  // Depth-6 ranked premoves only when the cheap pass found no solution of length <= 20.
-  // That still catches cubes like i004 without spending the budget on 20-move leftovers.
-  if (bestLen >= 21) {
-    const ranked = [];
-    const nViews = Math.min(3, views.length);
-    for (let vi = 0; vi < nViews; vi++) {
-      const v = views[vi];
-      const opts = [];
-      for (let m = 0; m < 18; m++) {
-        const src = v.cube.clone();
-        src.apply([m]);
-        opts.push({ m, h: phase1Dist(src) });
-      }
-      opts.sort((a, b) => a.h - b.h || a.m - b.m);
-      for (const o of opts.slice(0, 2)) ranked.push({ v, m: o.m });
-    }
-    for (const cand of ranked) {
-      if (bestLen <= 16) break;
-      meetView(cand.v, 6, 20, cand.m);
-    }
+  return best;
+}
+
+/**
+ * After every cube has a two-phase solution, try a short ranked-premove meet
+ * search on leftover 20-move (or unsolved) cubes. Builds meet tables once.
+ */
+export function improveMeet(cube, moves, { maxLength = 20 } = {}) {
+  const startLen = moves && moves.length ? moves.length : 99;
+  if (startLen < 20) return moves;
+  initMeet();
+  let best = moves && moves.length ? moves.slice() : null;
+  let bestLen = startLen;
+  function consider(mv) {
+    const red = reduceHTM(mv);
+    if (red.length >= bestLen) return;
+    if (!cube.clone().apply(red).isSolved()) return;
+    best = red;
+    bestLen = red.length;
   }
-  if (bestLen > 17) {
-    for (const v of views) {
-      if (bestLen <= 17) break;
-      const r = solve(v.cube, { maxLength: bestLen - 1, first: false, nodes });
-      if (r.moves) consider(v.mapBack(r.moves));
+  const views = viewsOf(cube);
+  const ranked = [];
+  const nViews = Math.min(3, views.length);
+  for (let vi = 0; vi < nViews; vi++) {
+    const v = views[vi];
+    const opts = [];
+    for (let m = 0; m < 18; m++) {
+      const src = v.cube.clone();
+      src.apply([m]);
+      opts.push({ m, h: phase1Dist(src) });
     }
+    opts.sort((a, b) => a.h - b.h || a.m - b.m);
+    for (const o of opts.slice(0, 2)) ranked.push({ v, m: o.m });
+  }
+  for (const cand of ranked) {
+    if (bestLen <= 16) break;
+    const src = cand.v.cube.clone();
+    src.apply([cand.m]);
+    const r = solveMeet(src, { maxLength: Math.max(0, bestLen - 2), maxDepth: 6, extend: 20 });
+    if (r.moves) consider(cand.v.mapBack(reduceHTM([cand.m, ...r.moves])));
   }
   return best;
 }
