@@ -1,4 +1,5 @@
-// Multi-view two-phase Rubik's Cube solver for make.fun rubiks-cube-solver-01-run-20261129.
+// Multi-view two-phase Rubik's Cube solver plus a short meet-in-the-middle
+// premove pass for make.fun rubiks-cube-solver-01-run-20261129.
 // Search counts nodes only, never the clock, so two runs write the same bytes.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,7 +8,7 @@ import { initSearch, search } from './search.mjs';
 
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-// Fixed work per cube: 6 views x this many two-phase nodes.
+// Fixed work per cube: meet + 6-view two-phase (this many nodes each) + ranked premoves when still long.
 const NODES = 10_000_000;
 
 initSearch();

@@ -3,7 +3,7 @@
 // any of the cube's three axes. Every search is a fixed node budget, never a clock.
 
 import { Cube, FACES } from './cube.mjs';
-import { initTables, solve } from './twophase.mjs';
+import { initTables, initMeet, solve, solveMeet, reduceHTM, phase1Dist } from './twophase.mjs';
 
 function faceletCoords() {
   const out = [];
@@ -92,28 +92,92 @@ function inverseCube(c) {
   return inv;
 }
 
-export function initSearch() {
-  initTables();
-}
 
-/** Shortest solution found across the six views, within `nodes` two-phase nodes each. */
-export function search(cube, { nodes = 10_000_000 } = {}) {
-  let best = null;
-  let bestLen = 99;
+/** Six (oriented cube, map-back) views: 3 axes × cube/inverse. */
+export function viewsOf(cube) {
+  const out = [];
   for (const perms of ORIENTS) {
     const oc = orient(cube, perms);
     const invFace = invFaceOf(perms);
     for (const dir of [0, 1]) {
       const src = dir === 0 ? oc : inverseCube(oc);
-      const r = solve(src, { maxLength: Math.min(22, bestLen === 99 ? 22 : bestLen - 1), first: false, nodes });
-      if (!r.moves) continue;
-      let mv = r.moves.slice();
-      if (dir === 1) mv = invertMoves(mv);
-      if (perms.length) mv = mapMoves(mv, invFace);
-      if (!cube.clone().apply(mv).isSolved()) continue;
-      if (mv.length < bestLen) {
-        best = mv;
-        bestLen = mv.length;
+      out.push({
+        cube: src,
+        mapBack(moves) {
+          let mv = moves.slice();
+          if (dir === 1) mv = invertMoves(mv);
+          if (perms.length) mv = mapMoves(mv, invFace);
+          return mv;
+        },
+      });
+    }
+  }
+  return out;
+}
+
+export function initSearch() {
+  initTables();
+  initMeet();
+}
+
+/** Shortest solution found across views, two-phase, and a short ranked-premove pass. */
+export function search(cube, { nodes = 10_000_000 } = {}) {
+  let best = null;
+  let bestLen = 99;
+
+  function consider(mv) {
+    const red = reduceHTM(mv);
+    if (red.length >= bestLen) return;
+    if (!cube.clone().apply(red).isSolved()) return;
+    best = red;
+    bestLen = red.length;
+  }
+
+  const views = viewsOf(cube);
+
+  function meetView(v, maxDepth, extend, premove) {
+    const cap = bestLen <= 15 ? 14 : bestLen === 99 ? 20 : bestLen - 1;
+    if (premove == null) {
+      const r = solveMeet(v.cube, { maxLength: cap, maxDepth, extend });
+      if (r.moves) consider(v.mapBack(r.moves));
+      return;
+    }
+    const src = v.cube.clone();
+    src.apply([premove]);
+    const r = solveMeet(src, { maxLength: Math.max(0, cap - 1), maxDepth, extend });
+    if (r.moves) consider(v.mapBack(reduceHTM([premove, ...r.moves])));
+  }
+
+  for (const v of views) {
+    if (bestLen <= 14) break;
+    meetView(v, 5, 20, null);
+  }
+  if (bestLen > 17) {
+    for (const v of views) {
+      if (bestLen <= 17) break;
+      const r = solve(v.cube, { maxLength: bestLen - 1, first: false, nodes, perD1: true, d1Min: 0, d1Max: 13 });
+      if (r.moves) consider(v.mapBack(r.moves));
+    }
+  }
+  // Deeper meet + a few ranked premoves, only when two-phase still left a long solution.
+  if (bestLen >= 20) {
+    if (bestLen > 16) {
+      const ranked = [];
+      const nViews = Math.min(3, views.length);
+      for (let vi = 0; vi < nViews; vi++) {
+        const v = views[vi];
+        const opts = [];
+        for (let m = 0; m < 18; m++) {
+          const src = v.cube.clone();
+          src.apply([m]);
+          opts.push({ m, h: phase1Dist(src) });
+        }
+        opts.sort((a, b) => a.h - b.h || a.m - b.m);
+        for (const o of opts.slice(0, 4)) ranked.push({ v, m: o.m });
+      }
+      for (const cand of ranked) {
+        if (bestLen <= 16) break;
+        meetView(cand.v, 6, 20, cand.m);
       }
     }
   }
